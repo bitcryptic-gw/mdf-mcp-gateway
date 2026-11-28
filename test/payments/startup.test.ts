@@ -63,6 +63,22 @@ describe("config refusals", () => {
     ["a cap larger than the budget", { per_request_cap: "100000", budget: { limit: "1000" } }, "larger than"],
     ["an unknown payments key", { signer: "elsewhere" }, "unknown payments key"],
     ["a non-boolean enabled", { enabled: "yes" }, "must be true or false"],
+    ["a negative recent-payment window", { recent_paid_window_s: -1 }, "between 0 and"],
+    [
+      "a recent-payment window past a day",
+      { recent_paid_window_s: 86_401 },
+      "between 0 and",
+    ],
+    [
+      "a fractional recent-payment window",
+      { recent_paid_window_s: 60.5 },
+      "whole number of seconds",
+    ],
+    [
+      "a recent-payment window that is a string",
+      { recent_paid_window_s: "600" },
+      "whole number of seconds",
+    ],
   ];
 
   for (const [label, overrides, expected] of cases) {
@@ -83,6 +99,50 @@ describe("config refusals", () => {
     const validated = validateConfig({ payments: { enabled: false }, budget: {} });
     expect(validated.ok).toBe(false);
     if (!validated.ok) expect(validated.errors.join(" ")).toContain("unknown top-level key");
+  });
+
+  test("the recent-payment window defaults to 600 s and accepts 0", () => {
+    const fallback = validateConfig(rawPaymentsConfig());
+    expect(fallback.ok).toBe(true);
+    if (fallback.ok && fallback.config.enabled) {
+      expect(fallback.config.recentPaidWindowS).toBe(600);
+    }
+
+    const off = validateConfig(rawPaymentsConfig({ raw: { recent_paid_window_s: 0 } }));
+    expect(off.ok).toBe(true);
+    if (off.ok && off.config.enabled) expect(off.config.recentPaidWindowS).toBe(0);
+
+    const single = validateConfig(rawPaymentsConfig({ raw: { recent_paid_window_s: 1 } }));
+    expect(single.ok).toBe(true);
+    if (single.ok && single.config.enabled) expect(single.config.recentPaidWindowS).toBe(1);
+  });
+
+  test("a bad recent-payment window refuses to start, not just to validate", () => {
+    for (const value of [-1, 86_401, 1.5]) {
+      const dir = tempDir();
+      writeKeyFileAt(join(dir, "signer.key"));
+      const path = join(dir, "config.json");
+      writeFileSync(
+        path,
+        JSON.stringify({
+          payments: {
+            enabled: true,
+            key_file: "signer.key",
+            ledger_path: "ledger.jsonl",
+            hosts: ["mdf-demo.bitcryptic.com"],
+            per_request_cap: "10000",
+            budget: { period: "day", limit: "100000" },
+            recent_paid_window_s: value,
+          },
+        }),
+        "utf8"
+      );
+      const loaded = loadConfig({ MDF_GATEWAY_CONFIG: path });
+      expect(loaded.ok).toBe(false);
+      if (!loaded.ok) {
+        expect(loaded.errors.join(" ")).toContain("payments.recent_paid_window_s");
+      }
+    }
   });
 
   test("MDF_GATEWAY_CONFIG holding a value instead of a path", () => {

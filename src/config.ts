@@ -48,6 +48,11 @@ export type PaymentsConfig =
       budgetLimit: bigint;
       budgetLimitText: string;
       budgetPeriod: BudgetPeriod;
+      /**
+       * How far back to look for a payment already made for the same URL and
+       * offer. `0` turns the check off.
+       */
+      recentPaidWindowS: number;
     };
 
 export type ConfigLoadResult =
@@ -57,6 +62,11 @@ export type ConfigLoadResult =
 const CONFIG_VAR = "MDF_GATEWAY_CONFIG";
 const ATOMIC = /^(0|[1-9][0-9]*)$/;
 const HOST = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/;
+
+/** The recent-payment window is ten minutes unless the config says otherwise. */
+export const RECENT_PAID_WINDOW_DEFAULT_S = 600;
+/** A day: long enough to be generous, short enough to stay a duplicate check. */
+export const RECENT_PAID_WINDOW_MAX_S = 86_400;
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -132,6 +142,7 @@ export function validateConfig(
     "allow_mainnet",
     "per_request_cap",
     "budget",
+    "recent_paid_window_s",
   ];
   const paymentUnknown = unknownKeys(payments, allowed);
   if (paymentUnknown.length > 0) {
@@ -259,6 +270,25 @@ export function validateConfig(
     );
   }
 
+  // ---- recent-payment window ----
+  let recentPaidWindowS = RECENT_PAID_WINDOW_DEFAULT_S;
+  if (payments.recent_paid_window_s !== undefined) {
+    const value = payments.recent_paid_window_s;
+    if (typeof value !== "number" || !Number.isInteger(value)) {
+      errors.push(
+        '"payments.recent_paid_window_s" must be a whole number of seconds ' +
+          `(0 turns the check off, the default is ${RECENT_PAID_WINDOW_DEFAULT_S})`
+      );
+    } else if (value < 0 || value > RECENT_PAID_WINDOW_MAX_S) {
+      errors.push(
+        '"payments.recent_paid_window_s" must be between 0 and ' +
+          `${RECENT_PAID_WINDOW_MAX_S} seconds`
+      );
+    } else {
+      recentPaidWindowS = value;
+    }
+  }
+
   if (errors.length > 0) return { ok: false, errors };
   if (!cap || !budget) {
     return { ok: false, errors: ["caps or budget could not be read"] };
@@ -278,6 +308,7 @@ export function validateConfig(
       budgetLimit: budget.bigint,
       budgetLimitText: budget.text,
       budgetPeriod,
+      recentPaidWindowS,
     },
   };
 }
