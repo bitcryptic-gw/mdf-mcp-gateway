@@ -1,7 +1,7 @@
 {
   "name": "mdf-mcp-gateway",
   "version": "0.2.0",
-  "description": "MDF reference client as an MCP server — one tool, mdf_fetch, which surfaces MDF offers and does not pay.",
+  "description": "MDF reference client as an MCP server \u2014 one tool, mdf_fetch, which surfaces MDF offers and does not pay.",
   "type": "module",
   "private": true,
   "license": "MIT",
@@ -17,7 +17,10 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@x402/core": "2.30.0",
+    "@x402/evm": "2.30.0",
     "ajv": "^8.20.0",
+    "viem": "2.57.16",
     "zod": "^4.6.7"
   },
   "devDependencies": {
