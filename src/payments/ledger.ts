@@ -11,6 +11,9 @@
  *      same payload is reused rather than a second authorization signed.
  *   3. **Audit.** Every entry carries the URL, host, network, asset, atomic
  *      amount, `payTo`, the offer hash and a status.
+ *   4. **Not paying twice for the same page.** A page settled recently for the
+ *      same URL and offer is reported to the payment flow, which warns instead
+ *      of paying again — see `findRecentSettled()`.
  *
  * Two entries per attempt: a `signed` entry carrying the payload, then an
  * outcome entry (`settled`, `failed` or `unknown`) carrying the tx hash when
@@ -58,6 +61,18 @@ export type SignedEntryInput = Omit<
   LedgerEntry,
   "v" | "attempt" | "ts" | "status" | "payload" | "txHash" | "detail"
 > & { payload: SignedPayment };
+
+/** A settled attempt, as the recent-payment check reports it. */
+export type SettledPayment = {
+  attempt: string;
+  /** ISO timestamp of the `settled` entry. */
+  ts: string;
+  amount: string;
+  network: string;
+  asset: string;
+  payTo: string;
+  txHash?: string;
+};
 
 const DAY_MS = 86_400_000;
 
@@ -237,5 +252,43 @@ export class Ledger {
       return { attempt: entry.attempt, payload: entry.payload };
     }
     return undefined;
+  }
+
+  /**
+   * The most recent attempt for this URL and offer whose **latest** status is
+   * `settled`, if it settled within `windowSeconds`.
+   *
+   * This is the "you just paid for this" check. It is deliberately narrower
+   * than the budget: a different offer hash (a changed price, `payTo` or rail)
+   * is a different purchase, a `failed` attempt settles nothing, and an
+   * `unknown` one is the in-flight rule's business, not this one's. A window of
+   * zero turns the check off. A ledger that cannot be read throws, as `used()`
+   * does, so a caller can refuse rather than assume nothing was paid.
+   */
+  findRecentSettled(
+    url: string,
+    offerHash: string,
+    windowSeconds: number
+  ): SettledPayment | undefined {
+    if (windowSeconds <= 0) return undefined;
+    const nowMs = this.#now();
+    let found: { entry: LedgerEntry; at: number } | undefined;
+    for (const entry of this.#latest().values()) {
+      if (entry.status !== "settled") continue;
+      if (entry.url !== url || entry.offerHash !== offerHash) continue;
+      const at = Date.parse(entry.ts);
+      if (!Number.isFinite(at) || nowMs - at > windowSeconds * 1000) continue;
+      if (!found || at > found.at) found = { entry, at };
+    }
+    if (!found) return undefined;
+    return {
+      attempt: found.entry.attempt,
+      ts: found.entry.ts,
+      amount: found.entry.amount,
+      network: found.entry.network,
+      asset: found.entry.asset,
+      payTo: found.entry.payTo,
+      ...(found.entry.txHash ? { txHash: found.entry.txHash } : {}),
+    };
   }
 }
