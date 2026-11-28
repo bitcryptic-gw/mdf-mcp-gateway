@@ -1,0 +1,109 @@
+{
+  "mdf_version": "0.3.1",
+  "site": "https://mdf-demo.bitcryptic.com",
+  "name": "MDF Demo Site",
+  "pricing": {
+    "default": {
+      "rails": [
+        {
+          "scheme": "exact",
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "amount": "100"
+        }
+      ]
+    },
+    "sections": {
+      "/": {
+        "rails": []
+      },
+      "/docs/**": {
+        "rails": []
+      },
+      "/micropayment/**": {
+        "rails": [
+          {
+            "scheme": "exact",
+            "network": "lnbtc:000000000019d6689c085ae165831e93",
+            "asset": "BTC",
+            "amount": "1000"
+          }
+        ]
+      },
+      "/premium/**": {
+        "rails": [
+          {
+            "scheme": "exact",
+            "network": "eip155:8453",
+            "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "amount": "10000"
+          }
+        ]
+      },
+      "/private/**": {
+        "rails": [
+          {
+            "scheme": "exact",
+            "network": "eip155:8453",
+            "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "amount": "100000"
+          }
+        ],
+        "access": "token"
+      },
+      "/testnet/**": {
+        "rails": [
+          {
+            "scheme": "exact",
+            "network": "eip155:84532",
+            "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+            "amount": "1000"
+          }
+        ]
+      },
+      "/showcase/**": {
+        "rails": [
+          {
+            "scheme": "exact",
+            "network": "eip155:8453",
+            "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "amount": "20000"
+          },
+          {
+            "scheme": "exact",
+            "network": "lnbtc:000000000019d6689c085ae165831e93",
+            "asset": "BTC",
+            "amount": "20000"
+          }
+        ]
+      }
+    }
+  },
+  "auth": {
+    "endpoint": "https://mdf-demo.bitcryptic.com/mdf/auth",
+    "token_ttl_seconds": 86400
+  },
+  "content_signals": {
+    "ai_train": false,
+    "ai_input": true,
+    "search": true,
+    "human_only": false
+  },
+  "formats": {
+    "dialect": "commonmark",
+    "frontmatter": true,
+    "math": false
+  },
+  "feed": {
+    "url": "https://mdf-demo.bitcryptic.com/feed.xml",
+    "format": "atom",
+    "websub_hub": "https://pubsubhubbub.appspot.com/",
+    "change_types": [
+      "content_update",
+      "new_page",
+      "pricing_change",
+      "mdf_capability"
+    ]
+  },
+  "contact": "admin@mdf-demo.bitcryptic.com"
+}

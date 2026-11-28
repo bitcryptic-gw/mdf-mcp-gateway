@@ -1,0 +1,13 @@
+{
+  "status": 200,
+  "statusText": "",
+  "headers": {
+    "cache-control": "no-cache",
+    "content-type": "text/markdown; charset=utf-8",
+    "vary": "Accept",
+    "x-mdf-source-bytes": "1003",
+    "x-mdf-version": "1"
+  },
+  "url": "https://mdf-demo.bitcryptic.com/",
+  "captured": "2026-11-28"
+}

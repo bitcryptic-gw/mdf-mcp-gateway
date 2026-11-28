@@ -1,0 +1,10 @@
+{
+  "status": 404,
+  "statusText": "",
+  "headers": {
+    "content-type": "text/markdown; charset=utf-8",
+    "vary": "Accept"
+  },
+  "url": "https://mdf-demo.bitcryptic.com/",
+  "captured": "2026-11-28"
+}
