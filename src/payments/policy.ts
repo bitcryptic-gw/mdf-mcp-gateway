@@ -41,6 +41,8 @@ export type PolicyOk = {
   ok: true;
   /** The requirement to sign: local table values, never the offer's. */
   requirement: ExactRequirement;
+  /** The offer's own resource object, for the payload. */
+  resource: { url: string; mimeType?: string; serviceName?: string; description?: string };
   entry: AcceptEntry;
   asset: AssetEntry;
   amount: bigint;
@@ -113,6 +115,22 @@ function checkOfferWide(
   return undefined;
 }
 
+/** The offer's resource, bounded to the fields x402 v2 defines. */
+function offerResource(offer: OfferDocument): {
+  url: string;
+  mimeType?: string;
+  serviceName?: string;
+  description?: string;
+} {
+  const resource = (offer.resource ?? {}) as Record<string, unknown>;
+  return {
+    url: typeof resource.url === "string" ? resource.url : "",
+    ...(typeof resource.mimeType === "string" ? { mimeType: resource.mimeType } : {}),
+    ...(typeof resource.serviceName === "string" ? { serviceName: resource.serviceName } : {}),
+    ...(typeof resource.description === "string" ? { description: resource.description } : {}),
+  };
+}
+
 const CHECK_ORDER: readonly string[] = [
   "scheme",
   "network",
@@ -130,7 +148,7 @@ function checkEntry(
   entry: AcceptEntry,
   config: EnabledPayments,
   usedBudget: bigint
-): PolicyOk | PolicyFailure {
+): Omit<PolicyOk, "resource"> | PolicyFailure {
   if (entry.scheme !== "exact") {
     return {
       ok: false,
@@ -287,10 +305,11 @@ export function checkOffer(input: {
     return { ok: false, check: "schema", reason: "the offer carries no accepts[] entries" };
   }
 
+  const resource = offerResource(input.offer);
   let best: { failure: PolicyFailure; passed: number; index: number } | undefined;
   for (const [index, entry] of entries.entries()) {
     const checked = checkEntry(entry, input.config, input.usedBudget);
-    if (checked.ok) return checked;
+    if (checked.ok) return { ...checked, resource };
     const passed =
       CHECK_ORDER.indexOf(checked.check) === -1 ? CHECK_ORDER.length : CHECK_ORDER.indexOf(checked.check);
     if (!best || passed > best.passed) best = { failure: checked, passed, index };

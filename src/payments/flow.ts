@@ -341,7 +341,8 @@ async function payAndFetch(args: {
     payload = reusable.payload;
   } else {
     try {
-      payload = await runtime.signer.signExactPayment(policy.requirement);
+      const signed = await runtime.signer.signExactPayment(policy.requirement);
+      payload = { ...signed, resource: policy.resource };
     } catch (err) {
       return refusalParts(url, "signing", `the signer refused: ${errorMessage(err)}`);
     }

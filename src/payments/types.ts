@@ -14,6 +14,13 @@ export type ExactRequirement = {
 /** An x402 v2 `PaymentPayload` for the `exact` EVM scheme. */
 export type SignedPayment = {
   x402Version: 2;
+  /** The offer's resource, as x402 v2 clients carry it. */
+  resource?: {
+    url: string;
+    mimeType?: string;
+    serviceName?: string;
+    description?: string;
+  };
   accepted: ExactRequirement;
   payload: {
     authorization: {

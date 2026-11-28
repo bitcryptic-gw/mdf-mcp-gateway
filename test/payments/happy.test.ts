@@ -88,6 +88,7 @@ describe("confirm mode on Base Sepolia", () => {
     expect(payload.accepted.network).toBe("eip155:84532");
     expect(payload.accepted.amount).toBe("1000");
     expect(payload.accepted.payTo).toBe(DEMO_PAY_TO);
+    expect(payload.resource?.url).toBe(TESTNET_URL);
     expect(payload.payload.authorization.from).toBe(TEST_ADDRESS);
     expect(payload.payload.authorization.value).toBe("1000");
     expect(payload.payload.authorization.validAfter).toBe("0");
