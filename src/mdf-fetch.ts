@@ -10,11 +10,17 @@ import {
   type FetchLike,
 } from "./http.ts";
 import { sourceBytesFromHeader, summaryFooter, truncationSuffix } from "./render.ts";
+import { handlePricedOffer, type PaymentRuntime } from "./payments/flow.ts";
+
 export type { FetchLike };
 
 export type MdfFetchOptions = {
   /** Test seam. Defaults to the global fetch. */
   fetchImpl?: FetchLike;
+  /** Present only when payments are enabled and the startup checks passed. */
+  payments?: PaymentRuntime;
+  /** The token from a previous quote. Pays that quote when it is valid. */
+  confirmToken?: string;
 };
 
 export function isValidHttpUrl(value: string): boolean {
@@ -146,6 +152,15 @@ export async function mdfFetch(
         `This site declares MDF version ${cleanText(version, 32)}, which this build does not ` +
           "parse offers for (it reads 0.3.x)."
       );
+    }
+    if (options.payments) {
+      return handlePricedOffer({
+        url: rawUrl,
+        fetchImpl,
+        runtime: options.payments,
+        confirmToken: options.confirmToken,
+        first: { bodyText: body.text, ctx, bodyTruncated: body.truncated },
+      });
     }
     return renderOffer(body.text, body.truncated, ctx);
   }
