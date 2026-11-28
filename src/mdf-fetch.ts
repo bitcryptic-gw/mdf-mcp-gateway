@@ -1,21 +1,21 @@
 import { textResult, type ToolTextResult } from "./result.ts";
 import { cleanText, displayUrl } from "./safe.ts";
 import { renderOffer, renderUnparsedOffer, type OfferContext } from "./offer.ts";
-
-const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
-const MAX_MDF_JSON_BYTES = 256 * 1024;
-const MAX_OFFER_BYTES = 512 * 1024;
-const REQUEST_TIMEOUT_MS = 20_000;
-const BYTES_PER_TOKEN = 4;
-
-export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
+import {
+  MAX_MDF_JSON_BYTES,
+  MAX_OFFER_BYTES,
+  defaultFetch,
+  fetchWithTimeout,
+  readBounded,
+  type FetchLike,
+} from "./http.ts";
+import { sourceBytesFromHeader, summaryFooter, truncationSuffix } from "./render.ts";
+export type { FetchLike };
 
 export type MdfFetchOptions = {
   /** Test seam. Defaults to the global fetch. */
   fetchImpl?: FetchLike;
 };
-
-const defaultFetch: FetchLike = (url, init) => fetch(url, init);
 
 export function isValidHttpUrl(value: string): boolean {
   let parsed: URL;
@@ -29,57 +29,6 @@ export function isValidHttpUrl(value: string): boolean {
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
-}
-
-function truncationSuffix(truncated: boolean): string {
-  return truncated ? `\n\n[response truncated at ${MAX_RESPONSE_BYTES} bytes]` : "";
-}
-
-async function fetchWithTimeout(
-  fetchImpl: FetchLike,
-  url: string,
-  headers?: Record<string, string>
-): Promise<Response> {
-  return fetchImpl(url, {
-    headers,
-    redirect: "follow",
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-}
-
-async function readBounded(
-  res: Response,
-  max = MAX_RESPONSE_BYTES
-): Promise<{ text: string; bytes: number; truncated: boolean }> {
-  const reader = res.body?.getReader();
-  if (!reader) return { text: "", bytes: 0, truncated: false };
-
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
-  let truncated = false;
-
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (bytes + value.byteLength > max) {
-      chunks.push(value.subarray(0, max - bytes));
-      bytes = max;
-      truncated = true;
-      await reader.cancel().catch(() => {});
-      break;
-    }
-    chunks.push(value);
-    bytes += value.byteLength;
-  }
-
-  const merged = new Uint8Array(bytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-
-  return { text: new TextDecoder().decode(merged), bytes, truncated };
 }
 
 export type Discovery = {
@@ -146,23 +95,6 @@ function unavailable(res: Response, url: string): ToolTextResult {
     `mdf_fetch: ${url} is temporarily unavailable (HTTP 503), ${when}. ` +
       "Nothing was retried; try again later."
   );
-}
-
-function summaryFooter(
-  bytes: number,
-  sourceBytes: number | undefined,
-  xMdfVersion: string | null,
-  truncated: boolean
-): string {
-  const lines = ["---", "MDF fetch summary", `bytes returned: ${bytes}`];
-  if (sourceBytes !== undefined) {
-    lines.push(`source_bytes: ${sourceBytes} (HTML representation)`);
-    const saved = Math.max(0, Math.round((sourceBytes - bytes) / BYTES_PER_TOKEN));
-    lines.push(`estimated tokens saved: ~${saved} (bytes/4 heuristic)`);
-  }
-  if (xMdfVersion !== null) lines.push(`X-MDF-Version: ${cleanText(xMdfVersion, 16)}`);
-  if (truncated) lines.push(`note: response truncated at ${MAX_RESPONSE_BYTES} bytes`);
-  return lines.join("\n");
 }
 
 export async function mdfFetch(
@@ -240,11 +172,7 @@ export async function mdfFetch(
     return textResult(body.text + truncationSuffix(body.truncated));
   }
 
-  // 0.3.1 exposes source_bytes for a 200-with-markdown as a header
-  // (CONCEPT.md, "Response Value Signalling": X-MDF-Source-Bytes).
-  const sourceBytesHeader = res.headers.get("x-mdf-source-bytes");
-  const parsedSource = sourceBytesHeader === null ? Number.NaN : Number.parseInt(sourceBytesHeader, 10);
-  const sourceBytes = Number.isFinite(parsedSource) && parsedSource >= 0 ? parsedSource : undefined;
+  const sourceBytes = sourceBytesFromHeader(res.headers.get("x-mdf-source-bytes"));
 
   return textResult(
     body.text,

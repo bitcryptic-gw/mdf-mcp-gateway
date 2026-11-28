@@ -20,7 +20,7 @@ export const MAX_ACCEPTS_SHOWN = 32;
 const MAX_FIELD = 200;
 const MAX_SUMMARY = 300;
 
-interface MdfInfo {
+export interface MdfInfo {
   version?: unknown;
   price_summary?: unknown;
   expires_at?: unknown;
@@ -31,14 +31,19 @@ interface MdfInfo {
   token_estimate_note?: unknown;
 }
 
-interface AcceptEntry {
+export interface AcceptEntry {
   scheme?: unknown;
   network?: unknown;
   amount?: unknown;
   asset?: unknown;
+  payTo?: unknown;
+  maxTimeoutSeconds?: unknown;
+  extra?: unknown;
 }
 
-interface OfferDocument {
+export interface OfferDocument {
+  x402Version?: unknown;
+  error?: unknown;
   resource?: { url?: unknown; mimeType?: unknown; serviceName?: unknown; description?: unknown };
   accepts?: AcceptEntry[];
   extensions?: { mdf?: { info?: MdfInfo } };
@@ -239,6 +244,63 @@ function boundedRaw(bodyText: string, truncated: boolean): string {
   return truncated ? `${bounded}\n\n[offer body truncated at the client's byte cap]` : bounded;
 }
 
+export type LoadedOffer =
+  | { ok: true; offer: OfferDocument; notes: string[] }
+  | { ok: false; kind: "unreadable"; reason: string }
+  | { ok: false; kind: "schema"; errors: string };
+
+/**
+ * Parse and validate a 402 body (or, when the body is unreadable, its
+ * `PAYMENT-REQUIRED` mirror). Shared by rendering and by the payment path: the
+ * payment path must never act on an offer that has not passed the same
+ * validation the renderer applies.
+ */
+export function loadOffer(
+  bodyText: string,
+  paymentRequiredHeader: string | null
+): LoadedOffer {
+  const notes: string[] = [];
+
+  let parsed = parseJson(bodyText);
+  if (!parsed.ok && paymentRequiredHeader !== null) {
+    const fromHeader = decodeBase64Header(paymentRequiredHeader);
+    if (fromHeader.ok) {
+      notes.push(
+        "the body could not be read as JSON, so the PAYMENT-REQUIRED header is shown instead"
+      );
+      parsed = fromHeader;
+    }
+  }
+  if (!parsed.ok) return { ok: false, kind: "unreadable", reason: parsed.reason };
+
+  const offer = parsed.offer;
+
+  if (paymentRequiredHeader !== null) {
+    const fromHeader = decodeBase64Header(paymentRequiredHeader);
+    if (!fromHeader.ok) {
+      notes.push(`the PAYMENT-REQUIRED header could not be decoded: ${fromHeader.reason}`);
+    } else if (canonical(fromHeader.offer) !== canonical(offer)) {
+      notes.push("the PAYMENT-REQUIRED header disagrees with the body — showing the body");
+    }
+  }
+
+  if (!validateOffer(offer)) {
+    return { ok: false, kind: "schema", errors: schemaErrorSummary() };
+  }
+
+  return { ok: true, offer, notes };
+}
+
+/** Order-independent JSON, for hashing and for comparing two offers. */
+export function canonicalJson(value: unknown): string {
+  return canonical(value);
+}
+
+/** A offer with at least one rail to choose from. */
+export function isPaidOffer(offer: OfferDocument): boolean {
+  return Array.isArray(offer.accepts) && offer.accepts.length > 0;
+}
+
 /**
  * Parse, validate and render a 402. The body is authoritative; the header is
  * decoded only to report a disagreement.
@@ -248,41 +310,26 @@ export function renderOffer(
   bodyTruncated: boolean,
   ctx: OfferContext
 ): ToolTextResult {
-  const notes: string[] = [];
+  const loaded = loadOffer(bodyText, ctx.paymentRequiredHeader);
 
-  let parsed = parseJson(bodyText);
-  if (!parsed.ok && ctx.paymentRequiredHeader !== null) {
-    const fromHeader = decodeBase64Header(ctx.paymentRequiredHeader);
-    if (fromHeader.ok) {
-      notes.push(
-        "the body could not be read as JSON, so the PAYMENT-REQUIRED header is shown instead"
+  if (!loaded.ok) {
+    if (loaded.kind === "schema") {
+      return textResult(
+        `Payment required (HTTP 402)${protocolLine(ctx)} — ${displayUrl(ctx.requestedUrl, 300)}. ` +
+          `The offer is not a valid MDF 0.3.1 402 body, so no field from it is shown:\n` +
+          `${loaded.errors}\n\n${NO_PAY_NOTE}`
       );
-      parsed = fromHeader;
     }
-  }
-
-  if (!parsed.ok) {
-    return renderUnparsedOffer(bodyText, bodyTruncated, ctx, `The offer could not be read: ${parsed.reason}.`);
-  }
-
-  const offer = parsed.offer;
-
-  if (ctx.paymentRequiredHeader !== null) {
-    const fromHeader = decodeBase64Header(ctx.paymentRequiredHeader);
-    if (!fromHeader.ok) {
-      notes.push(`the PAYMENT-REQUIRED header could not be decoded: ${fromHeader.reason}`);
-    } else if (canonical(fromHeader.offer) !== canonical(offer)) {
-      notes.push("the PAYMENT-REQUIRED header disagrees with the body — showing the body");
-    }
-  }
-
-  if (!validateOffer(offer)) {
-    return textResult(
-      `Payment required (HTTP 402)${protocolLine(ctx)} — ${displayUrl(ctx.requestedUrl, 300)}. ` +
-        `The offer is not a valid MDF 0.3.1 402 body, so no field from it is shown:\n` +
-        `${schemaErrorSummary()}\n\n${NO_PAY_NOTE}`
+    return renderUnparsedOffer(
+      bodyText,
+      bodyTruncated,
+      ctx,
+      `The offer could not be read: ${loaded.reason}.`
     );
   }
+
+  const offer = loaded.offer;
+  const notes = loaded.notes;
 
   const info = offer.extensions?.mdf?.info ?? {};
   const accepts = (offer.accepts ?? []).slice(0, MAX_ACCEPTS_SHOWN);
