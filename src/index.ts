@@ -3,9 +3,11 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { mdfFetch } from "./mdf-fetch.ts";
 
+const VERSION = "0.2.0";
+
 const server = new McpServer({
   name: "mdf-mcp-gateway",
-  version: "0.1.0",
+  version: VERSION,
 });
 
 server.registerTool(
@@ -13,9 +15,9 @@ server.registerTool(
   {
     title: "mdf_fetch",
     description:
-      "Fetch a URL and return its content as text. Prefers the server's markdown " +
-      "representation over HTML when it supports one — smaller and cleaner to read " +
-      "into context. Falls back to a plain fetch otherwise.",
+      "Fetch a URL and return its content as text. When the site offers a markdown " +
+      "version of the page, that is what comes back; otherwise the response is " +
+      "returned as received.",
     inputSchema: { url: z.string().describe("Absolute http(s) URL to fetch.") },
   },
   async ({ url }) => mdfFetch(url)

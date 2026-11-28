@@ -1,21 +1,27 @@
 {
   "name": "mdf-mcp-gateway",
-  "version": "0.1.0",
-  "description": "MCP server implementing the MDF reference client — mdf_fetch, mdf_discover, mdf_ledger. Minimal build per MCP-GATEWAY.md §11.",
+  "version": "0.2.0",
+  "description": "MDF reference client as an MCP server — one tool, mdf_fetch, which surfaces MDF offers and does not pay.",
   "type": "module",
   "private": true,
+  "license": "MIT",
+  "engines": {
+    "bun": ">=1.3.14"
+  },
   "scripts": {
     "start": "bun run src/index.ts",
     "dev": "bun --watch src/index.ts",
+    "test": "bun test",
     "smoke": "bun run src/smoke.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.30.0",
-    "zod": "^4.5.4"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "ajv": "^8.20.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "bun-types": "latest",
-    "typescript": "^5.6.0"
+    "bun-types": "1.4.5",
+    "typescript": "^7.0.2"
   }
 }
