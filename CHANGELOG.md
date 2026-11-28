@@ -9,6 +9,49 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-28
+
+Warn before paying again for a page that was just paid for. At 0.3.0 a client
+that lost a tool result after a payment had **settled** could retry the same
+call and pay twice; the gateway behaved as designed, because a `settled` entry
+did not block a fresh quote. On testnet that cost pennies; on mainnet it would
+be real money.
+
+### Added
+- **A recent-payment check at quote time**, in both modes. The ledger is asked
+  for an attempt whose **latest** status is `settled`, for the same URL and the
+  same offer hash, settled inside the new `payments.recent_paid_window_s`.
+- **`payments.recent_paid_window_s`**: integer seconds, default `600`, accepted
+  range `0`–`86400`, `0` turning the check off. Validated as strictly as the
+  other keys — a negative, over-range, fractional or non-numeric value refuses
+  to start the process.
+- **A warning that opens the quote** when there is a recent match: how long ago
+  the page was paid, the amount and network, the transaction hash and the
+  attempt, and that paying again buys the same page again.
+- **A `confirm`-mode second purchase stays possible**: the `confirm_token` is
+  still issued, so paying twice is one confirmation away — a decision made
+  knowing about the first payment.
+- **`auto` mode never auto-pays a recent duplicate.** That call falls back to
+  the confirm flow — warning, quote and `confirm_token` — and signs nothing.
+  There is no parameter that skips the check.
+
+### Changed
+- A different offer hash for the same URL (a changed price, `payTo` or rail), a
+  different URL, a match outside the window and a `failed` attempt get no
+  warning: they are not duplicates. An `unknown` attempt still goes through the
+  0.3.0 in-flight reuse rule, unchanged.
+
+### Not built
+- **No paid-content cache.** The gateway keeps nothing it has paid for, so a
+  lost reply means buying the page again deliberately, or going without.
+  Replaying paid content is a caching question, not a duplicate-payment one.
+
+### Tests
+- 153 tests (24 new): the recent-payment lookup itself (window, latest status,
+  offer hash, URL, `failed`/`unknown`, window `0`, unreadable ledger) and the
+  flow around it in both modes, including that the warned quote's token still
+  pays and that auto mode leaves the ledger byte-for-byte unchanged.
+
 ## [0.3.0] - 2026-11-28
 
 Payments, testnet first: x402 v2, the `exact` scheme, USDC. Off unless a config

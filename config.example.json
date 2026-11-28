@@ -1,5 +1,6 @@
 {
   "payments": {
-    "enabled": false
+    "enabled": false,
+    "recent_paid_window_s": 600
   }
 }

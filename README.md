@@ -3,7 +3,7 @@
 Reference **client** implementation of [MDF (Markdown First)](https://markdownfirst.com):
 an MCP server over stdio that gives an agent runtime one tool, `mdf_fetch(url)`.
 
-**Status: 0.3.0 — payments, testnet first.** `mdf_fetch` negotiates for a site's
+**Status: 0.3.1 — payments, testnet first.** `mdf_fetch` negotiates for a site's
 markdown representation and returns the free path with a short summary footer.
 When a page is priced it returns a quote; with a config file enabling payments it
 can also pay a quote over x402 v2 in USDC — on Base Sepolia by default, on Base
@@ -55,7 +55,7 @@ plain description on purpose — "prefer markdown" wording does not measurably
 change tool selection.
 
 To enable payments, add `MDF_GATEWAY_CONFIG=/path/to/config.json` to the server's
-environment — see [Payments](#payments-030) below. Without it nothing is paid.
+environment — see [Payments](#payments-031) below. Without it nothing is paid.
 
 ## What `mdf_fetch` returns
 
@@ -68,7 +68,7 @@ discovery. Nothing else is ever fetched.
 | `200`, markdown available | The markdown, then a footer: bytes returned, `source_bytes` (`X-MDF-Source-Bytes`) with an estimated token saving, and `X-MDF-Version`. Fields that are not present are omitted. |
 | `200`, not markdown | The body as-is — HTML, JSON, whatever the site sent. |
 | `402`, site declares MDF 0.3.x | The offer, read from the body and validated against the vendored 0.3.1 schema: resource, MDF price summary, `source_bytes`, expiry, and one line per `accepts[]` entry with scheme, network, asset and amount. Amounts are converted to human units only where the decimals are certain — USDC on Base mainnet and Base Sepolia (6 decimals) and `lnbtc` millisatoshis, shown in sats too. Any other asset is shown in atomic units with its asset id, and testnet rails are marked. A token section's `auth_endpoint` is shown as text, never contacted. |
-| `402`, payments enabled | With `mode: "confirm"`, a quote and a `confirm_token` instead — see [Payments](#payments-030). With `mode: "auto"`, the content, having paid within policy. |
+| `402`, payments enabled | With `mode: "confirm"`, a quote and a `confirm_token` instead — see [Payments](#payments-031). With `mode: "auto"`, the content, having paid within policy. |
 | `402`, another MDF version or no readable offer | The raw body, bounded, with a note that the version is not parsed here. |
 | `402`, body fails schema validation | The validation errors, and no field from the offer. |
 | `503` with `Retry-After` | "Temporarily unavailable, retry after N s". Nothing is retried. |
@@ -82,7 +82,7 @@ byte caps, JSON is parsed in a try/catch, the 402 must pass the schema before
 any field is used, and every string that reaches the model is stripped of
 control characters and bounded.
 
-## Payments (0.3.0)
+## Payments (0.3.1)
 
 **Payments are off by default.** With no `MDF_GATEWAY_CONFIG`, or with
 `"payments": { "enabled": false }`, there is no signer, no key file, no ledger
@@ -120,6 +120,7 @@ error, not something ignored.
 | `payments.per_request_cap` | when enabled | — | Largest single payment, in atomic units of USDC (6 decimals). |
 | `payments.budget.period` | no | `"day"` | Only `"day"` (UTC) is implemented. |
 | `payments.budget.limit` | when enabled | — | Total per period, in atomic units. The cap may not exceed it. |
+| `payments.recent_paid_window_s` | no | `600` | Seconds to look back for a payment already made for the same URL and offer. Integer, `0`–`86400`; `0` turns the check off. |
 
 `1 USDC = 1,000,000` atomic units, so `0.001 USDC = 1000`.
 
@@ -133,7 +134,8 @@ error, not something ignored.
     "hosts": ["mdf-demo.bitcryptic.com"],
     "networks": ["eip155:84532"],
     "per_request_cap": "10000",
-    "budget": { "period": "day", "limit": "100000" }
+    "budget": { "period": "day", "limit": "100000" },
+    "recent_paid_window_s": 600
   }
 }
 ```
@@ -147,10 +149,11 @@ When payments are enabled the process refuses to start — non-zero exit, reason
 on stderr — if the key file is missing, empty, unreadable, not a regular file,
 owned by another user, group- or world-accessible, or not 32 bytes of hex; if
 the host allowlist or the network list is empty; if the cap or the budget is
-missing or not a positive integer; if the cap exceeds the budget; if a mainnet
-network is enabled without `allow_mainnet: true`; or if the file has an unknown
-key or is not valid JSON. At startup it logs the **derived address** and nothing
-else about the key.
+missing or not a positive integer; if `recent_paid_window_s` is not a whole
+number of seconds between `0` and `86400`; if the cap exceeds the budget; if a
+mainnet network is enabled without `allow_mainnet: true`; or if the file has an
+unknown key or is not valid JSON. At startup it logs the **derived address** and
+nothing else about the key.
 
 ### How a priced fetch works
 
@@ -200,6 +203,36 @@ authorization signed. After sending: a transport error or a 5xx is retried once
 with the same payload, then recorded as `unknown` and reported; a 503 with
 `Retry-After` is reported without a retry; a 402 after payment is never
 re-signed. `unknown` counts against the budget, `failed` does not.
+
+A **`settled`** entry does not block a new quote — see the next section for what
+it does instead.
+
+### Already paid for: the recent-payment warning
+
+A `settled` entry has to leave a fresh quote possible: paying twice on purpose
+must stay available. But a client that loses a tool result and retries the same
+call would otherwise pay twice by accident — fine on testnet, real money on
+mainnet. So at quote time, in both modes, the gateway looks in the ledger for an
+attempt whose **latest** status is `settled`, for the same URL and the same offer
+hash, settled inside `payments.recent_paid_window_s` (default `600` s; `0` turns
+the check off).
+
+- **`confirm` mode:** the quote opens with a warning saying how long ago the page
+  was paid, the amount and network, the transaction hash and the attempt. The
+  `confirm_token` is still issued, so a deliberate second purchase is one
+  confirmation away — a decision made knowing about the first.
+- **`auto` mode:** a recent match is **never auto-paid**. That call returns the
+  warning plus a quote and a `confirm_token`, and nothing is signed. No
+  parameter skips this.
+
+A different offer hash for the same URL (a changed price, `payTo` or rail), a
+different URL, or a match outside the window gets no warning: those are
+different purchases. A `failed` attempt settles nothing and does not warn; an
+`unknown` one is the in-flight-reuse rule's business, unchanged. A ledger that
+cannot be read is a refusal to pay, exactly as it is for the budget.
+
+The gateway keeps **no copy of paid content**, so it cannot replay a page without
+buying it again: a lost reply means paying again on purpose, or going without.
 
 ### Security model, and its limits
 
@@ -255,7 +288,7 @@ and pays the gas.
 ## Tests
 
 ```bash
-bun test           # 129 cases, no network
+bun test           # 153 cases, no network
 bun run smoke      # live walk-through: one request per URL, 2 s apart
 ```
 
@@ -271,7 +304,10 @@ nothing named inside an offer is ever requested.
 The payment suite runs entirely against a mocked server and a mocked settle: the
 happy paths in both modes, every policy refusal, offer and token abuse, startup
 and key-file refusals, the 402/5xx/503/redirect and transport-error outcomes,
-payload reuse from an in-flight ledger entry, `PAYMENT-RESPONSE` decoding, the
+payload reuse from an in-flight ledger entry, the recent-payment check in both
+modes (a warning and a token, auto falling back without signing, the window,
+offer-hash, URL and status distinctions, and a window of `0` switching it off),
+`PAYMENT-RESPONSE` decoding, the
 no-outbound rule on the payment path, and a byte-identity regression for
 payments-disabled output against a snapshot taken from 0.2.0. Keys in tests are
 throwaway and live only in the system temp directory. One test spawns the real
