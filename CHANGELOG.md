@@ -9,6 +9,69 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-28
+
+Payments, testnet first: x402 v2, the `exact` scheme, USDC. Off unless a config
+file turns it on, and byte-identical to 0.2.0 when it is off.
+
+### Added
+- **A payments configuration file**, named by `MDF_GATEWAY_CONFIG` (a path, never
+  a value). Parsed strictly — unknown keys are errors — and the process refuses
+  to start when payments are enabled and the key file, allowlist, network list,
+  caps or budget are missing or wrong, when a mainnet network is enabled without
+  `allow_mainnet: true`, or when the key file is missing, empty, unreadable, not
+  32 bytes of hex, owned by another user, or group- or world-accessible.
+- **A `Signer` interface with one implementation, `FileKeySigner`.** The key is
+  read from a `0600` file into a closure; nothing else ever sees it. Startup logs
+  the derived address only.
+- **Quote and confirm.** A priced fetch returns a quote (rail, human and atomic
+  amount, `payTo`, remaining budget) and a 128-bit single-use `confirm_token`
+  bound to the URL, the rail and the hash of the accepted `accepts[]` entry,
+  expiring at the earlier of 120 s and the offer's timeout. Confirming re-fetches
+  the offer, re-runs every check, compares rail/`payTo`/asset/amount/network with
+  the quote, then signs once and retries with `PAYMENT-SIGNATURE`. A paid 200
+  returns the content and a receipt with the `PAYMENT-RESPONSE` transaction.
+  `mode: "auto"` skips the token but runs the same fresh fetch and checks.
+- **Policy, checked at quote time and again on the fresh offer**: schema, host
+  allowlist, `resource` identity, `exact` scheme, enabled network, the known USDC
+  contract per network (plus its EIP-712 `name`/`version`), `eip3009` transfer
+  method, EIP-55 `payTo`, positive atomic amount, 10–1800 s timeout, per-request
+  cap, remaining period budget. A refusal names the check that failed.
+- **An append-only JSONL ledger** at a configured path, mode `0600`: terms,
+  offer hash, status (`signed`/`settled`/`failed`/`unknown`), tx hash, and the
+  signed payload on the `signed` entry. The daily (UTC) budget is computed from
+  it, so a restart cannot reset the day.
+- **Never signing twice.** A `signed` or `unknown` entry for the same URL and
+  offer hash inside the offer's timeout is reused rather than re-signed. After
+  sending, a transport error or a 5xx is retried once with the same payload; a
+  503 with `Retry-After` is reported without a retry; a 402 after payment is
+  never re-signed; a redirect is reported, never followed.
+- **Dependencies**: `@x402/evm` and `@x402/core` `2.30.0` (Apache-2.0), the same
+  version the reference facilitator verifies with, and `viem` `2.57.16` (MIT).
+- `config.example.json` (payments disabled) and 88 new tests covering the happy
+  paths, every refusal, token and offer abuse, settlement and retry outcomes,
+  key handling, the no-outbound rule on the payment path, and a spawned-process
+  check that the key appears in no output, log or ledger.
+
+### Changed
+- `mdf_fetch` takes an optional `confirm_token` when payments are enabled; with
+  payments off the tool has exactly its 0.2.0 parameter list and description.
+- HTTP reading and the 200 summary footer moved to `src/http.ts` and
+  `src/render.ts` so the free and paid paths render a 200 identically.
+- `src/offer.ts` exposes `loadOffer`, so the payment path validates with the same
+  code the renderer uses.
+- Version `0.3.0` in `package.json` and in the MCP server info.
+
+### Security
+- Key material never reaches output, logs, the ledger, argv or the environment;
+  only the derived address is logged.
+- Confirm-token comparisons are timing-safe, including the already-used check.
+- Nothing named inside an offer is fetched, including on the payment path; the
+  paid request is not redirected.
+- The honest limits — the key lives in process memory, and `confirm` is a
+  decision point rather than a substitute for the caps and the allowlist — are
+  written down in the README.
+
 ## [0.2.0] - 2026-11-28
 
 Refresh for MDF 0.3.1 (x402 v2). The 402 path was written against the 0.2.0

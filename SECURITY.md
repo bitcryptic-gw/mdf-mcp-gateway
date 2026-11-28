@@ -16,13 +16,27 @@ fix, and credit you in the advisory unless you ask us not to.
 ## Scope and expectations
 
 This is a reference client for the MDF specification. It fetches URLs on behalf
-of a model, treats every remote response as untrusted input, and does not
-implement payment. Relevant reports include anything that lets a remote server
-escape the byte caps, the schema validation, or the control-character
-sanitisation; anything that causes a request to a URL taken from an offer; or
-anything that causes a payment attempt. There is no payment code in this
-version, so a payment attempt is a bug by definition.
+of a model, treats every remote response as untrusted input, and — when a config
+file enables payments — can sign and pay per-fetch x402 v2 prices in USDC.
+
+Relevant reports include anything that lets a remote server escape the byte
+caps, the schema validation or the control-character sanitisation; anything that
+causes a request to a URL taken from an offer, including a facilitator, a
+`payTo` address or an `auth_endpoint`; anything that causes a payment outside the
+configured caps, budget, network allowlist or host allowlist, or without a valid
+confirm token in `confirm` mode; anything that writes key material to output, a
+log, the ledger, argv or the environment; and anything that lets one confirm
+token be used twice or against another URL.
+
+Payment risk is bounded by design: the key belongs to a dedicated low-balance hot
+wallet, the caps and the allowlist are the real limits, and `confirm` mode is a
+decision point for the agent and its MCP client rather than a security boundary
+against a compromised agent. The README's
+"Security model, and its limits" section is the authoritative statement of what
+this build does and does not protect against.
 
 The server is expected to be run by the person using it, against URLs that
 person chooses. It makes outbound requests to those URLs and to the same
-origin's `/mdf.json`; run it only where that is acceptable.
+origin's `/mdf.json`; run it only where that is acceptable. With payments
+enabled it also holds a signing key in process memory for the life of the
+process.

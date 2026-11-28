@@ -5,7 +5,7 @@ import { mdfFetch } from "./mdf-fetch.ts";
 import { CONFIG_VAR, loadConfig } from "./config.ts";
 import { createPaymentRuntime, type PaymentRuntime } from "./payments/runtime.ts";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 
 const BASE_DESCRIPTION =
   "Fetch a URL and return its content as text. When the site offers a markdown " +

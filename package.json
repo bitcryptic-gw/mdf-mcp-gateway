@@ -1,7 +1,7 @@
 {
   "name": "mdf-mcp-gateway",
-  "version": "0.2.0",
-  "description": "MDF reference client as an MCP server \u2014 one tool, mdf_fetch, which surfaces MDF offers and does not pay.",
+  "version": "0.3.0",
+  "description": "MDF reference client as an MCP server: mdf_fetch surfaces offers and pays per-fetch x402 v2 prices in USDC when configured.",
   "type": "module",
   "private": true,
   "license": "MIT",
