@@ -9,7 +9,10 @@
  *   auto     — no token, the same fresh fetch and the same checks.
  *
  * Nothing in a response body can cause a payment: the only ways into `pay()` are
- * a valid confirm token or `mode: auto` with a policy-passing offer.
+ * a valid confirm token or `mode: auto` with a policy-passing offer. Auto has
+ * one exception: an offer that settled inside `recent_paid_window_s` is not
+ * auto-paid at all — it falls back to a quote that opens with a warning, so a
+ * second purchase of the same page is always a deliberate one.
  */
 
 import { MAX_OFFER_BYTES, MAX_RESPONSE_BYTES, fetchWithTimeout, readBounded, type FetchLike } from "../http.ts";
@@ -18,8 +21,16 @@ import { textResult, type ToolTextResult } from "../result.ts";
 import { okResult } from "../render.ts";
 import { checkOffer, type PolicyOk } from "./policy.ts";
 import { TOKEN_TTL_MS, type TokenRecord } from "./tokens.ts";
-import { railOf, refusalParts, quoteParts, afterPaymentParts, paidContentParts } from "./render.ts";
+import {
+  railOf,
+  refusalParts,
+  quoteParts,
+  afterPaymentParts,
+  paidContentParts,
+  recentPaymentParts,
+} from "./render.ts";
 import type { PaymentRuntime } from "./runtime.ts";
+import type { SettledPayment } from "./ledger.ts";
 import type { SignedPayment } from "./types.ts";
 
 export type { PaymentRuntime };
@@ -151,38 +162,86 @@ function quoteExpiry(runtime: PaymentRuntime, policy: PolicyOk, offer: OfferDocu
   return expiresAt;
 }
 
+/**
+ * The recent-payment lookup: did this exact offer, at this URL, settle inside
+ * the configured window?
+ *
+ * A ledger that cannot be read is a refusal, not "no recent payment" — the same
+ * rule the budget follows.
+ */
+type RecentLookup =
+  | { kind: "none" }
+  | { kind: "found"; payment: SettledPayment }
+  | { kind: "refusal"; parts: string[] };
+
+function recentFor(url: string, policy: PolicyOk, runtime: PaymentRuntime): RecentLookup {
+  let payment: SettledPayment | undefined;
+  try {
+    payment = runtime.ledger.findRecentSettled(
+      url,
+      policy.offerHash,
+      runtime.config.recentPaidWindowS
+    );
+  } catch (err) {
+    return {
+      kind: "refusal",
+      parts: refusalParts(
+        url,
+        "ledger",
+        `the recent-payment check cannot read the ledger: ${errorMessage(err)}`
+      ),
+    };
+  }
+  return payment ? { kind: "found", payment } : { kind: "none" };
+}
+
+type QuoteResult = {
+  parts: string[];
+  /** Set when the quote opens with a "already paid for" warning. */
+  recent?: SettledPayment;
+};
+
 function quote(
   url: string,
   ctx: OfferContext,
   offer: OfferDocument,
   runtime: PaymentRuntime,
   note?: string
-): string[] {
+): QuoteResult {
   // Policy runs on the offer in hand. For a quote, "in hand" is the response
   // the caller just received.
   let used: bigint;
   try {
     used = runtime.ledger.used();
   } catch (err) {
-    return refusalParts(
-      url,
-      "ledger",
-      `the budget cannot be computed from the ledger: ${errorMessage(err)}`
-    );
+    return {
+      parts: refusalParts(
+        url,
+        "ledger",
+        `the budget cannot be computed from the ledger: ${errorMessage(err)}`
+      ),
+    };
   }
 
   const policy = checkOffer({ url, offer, config: runtime.config, usedBudget: used });
-  if (!policy.ok) return refusalParts(url, policy.check, policy.reason);
+  if (!policy.ok) return { parts: refusalParts(url, policy.check, policy.reason) };
 
   const expiresAt = quoteExpiry(runtime, policy, offer);
   const ttlSeconds = Math.ceil((expiresAt - runtime.now()) / 1000);
   if (ttlSeconds <= 0) {
-    return refusalParts(
-      url,
-      "expiry",
-      "the offer's expiry has already passed, so it cannot be paid"
-    );
+    return {
+      parts: refusalParts(
+        url,
+        "expiry",
+        "the offer's expiry has already passed, so it cannot be paid"
+      ),
+    };
   }
+
+  // A page paid for moments ago still gets a quote and a token — the warning
+  // just opens it, so a second purchase is a decision rather than a surprise.
+  const recent = recentFor(url, policy, runtime);
+  if (recent.kind === "refusal") return { parts: recent.parts };
 
   const token = runtime.tokens.issue(
     {
@@ -199,15 +258,26 @@ function quote(
     expiresAt
   );
 
-  return quoteParts({
-    ctx,
-    policy,
-    config: runtime.config,
-    used,
-    token,
-    ttlSeconds,
-    ...(note ? { note } : {}),
-  });
+  const warning =
+    recent.kind === "found"
+      ? recentPaymentParts({ url, payment: recent.payment, nowMs: runtime.now() })
+      : [];
+
+  return {
+    parts: [
+      ...warning,
+      ...quoteParts({
+        ctx,
+        policy,
+        config: runtime.config,
+        used,
+        token,
+        ttlSeconds,
+        ...(note ? { note } : {}),
+      }),
+    ],
+    ...(recent.kind === "found" ? { recent: recent.payment } : {}),
+  };
 }
 
 /** What changed between the quoted entry and the freshly fetched one. */
@@ -551,7 +621,36 @@ function reQuote(
     `the offer changed between the quote and this call: ${changes.join("; ")}`,
     "Nothing was signed and no payment was sent. A fresh quote follows."
   );
-  return [...refusal, ...quote(url, ctx, offer, runtime, "re-quoted after the offer changed")];
+  return [...refusal, ...quote(url, ctx, offer, runtime, "re-quoted after the offer changed").parts];
+}
+
+/**
+ * Auto mode never auto-pays a page it settled moments ago: a recent match falls
+ * back to the confirm flow (warning, quote, token, nothing signed).
+ *
+ * The checks are run once here just to answer that question. A policy failure is
+ * left to `freshAndPay` to report, exactly as it did before, and an unreadable
+ * ledger is likewise reported by the path that computes the budget.
+ */
+function autoRecentGuard(
+  url: string,
+  ctx: OfferContext,
+  offer: OfferDocument,
+  runtime: PaymentRuntime
+): string[] | undefined {
+  let used: bigint;
+  try {
+    used = runtime.ledger.used();
+  } catch {
+    return undefined;
+  }
+  const policy = checkOffer({ url, offer, config: runtime.config, usedBudget: used });
+  if (!policy.ok) return undefined;
+
+  const recent = recentFor(url, policy, runtime);
+  if (recent.kind === "refusal") return recent.parts;
+  if (recent.kind === "none") return undefined;
+  return quote(url, ctx, offer, runtime).parts;
 }
 
 export async function handlePricedOffer(input: {
@@ -611,8 +710,10 @@ export async function handlePricedOffer(input: {
   }
 
   if (runtime.config.mode === "auto") {
+    const guard = autoRecentGuard(url, first.ctx, loaded.offer, runtime);
+    if (guard) return textResult(...guard);
     return textResult(...(await freshAndPay(url, fetchImpl, runtime, first.ctx.mdfVersion)));
   }
 
-  return textResult(...quote(url, first.ctx, loaded.offer, runtime));
+  return textResult(...quote(url, first.ctx, loaded.offer, runtime).parts);
 }

@@ -11,7 +11,7 @@ import { cleanText, displayUrl } from "../safe.ts";
 import { sourceBytesFromHeader, summaryFooter, truncationSuffix } from "../render.ts";
 import type { OfferContext } from "../offer.ts";
 import type { PaymentsConfig } from "../config.ts";
-import { humanAmount, networkLabel, shortAmount } from "./assets.ts";
+import { assetByContract, humanAmount, networkLabel, shortAmount } from "./assets.ts";
 import type { PolicyOk } from "./policy.ts";
 
 export type Parts = string[];
@@ -42,6 +42,61 @@ export function refusalParts(
     `mdf_fetch: payment refused — ${displayUrl(url, 300)}`,
     `  check: ${cleanText(check, 64)}\n  reason: ${reason}`,
     tail,
+  ];
+}
+
+/** "42 seconds ago" / "3 minutes ago" / "1 hour ago". */
+function agoText(ageMs: number): string {
+  const seconds = Math.max(0, Math.round(ageMs / 1000));
+  if (seconds < 1) return "moments ago";
+  if (seconds === 1) return "1 second ago";
+  if (seconds < 120) return `${seconds} seconds ago`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 120) return `${minutes} minutes ago`;
+  return `${Math.round(minutes / 60)} hours ago`;
+}
+
+/**
+ * The "you already paid for this" warning that opens a quote.
+ *
+ * It names what was paid, when and on which transaction, and says plainly that
+ * confirming this quote buys the same page a second time. It never blocks: the
+ * token is still issued, so the caller can pay twice if that is what it means.
+ */
+export function recentPaymentParts(args: {
+  url: string;
+  payment: {
+    attempt: string;
+    ts: string;
+    amount: string;
+    network: string;
+    asset: string;
+    txHash?: string;
+  };
+  nowMs: number;
+}): Parts {
+  const { payment } = args;
+  const at = Date.parse(payment.ts);
+  const when = Number.isFinite(at) ? agoText(args.nowMs - at) : payment.ts;
+  const asset = assetByContract(payment.network, payment.asset);
+  let amount: string;
+  try {
+    amount = asset
+      ? humanAmount(asset, BigInt(payment.amount))
+      : `${payment.amount} atomic units of ${payment.asset}`;
+  } catch {
+    amount = `${payment.amount} atomic units of ${payment.asset}`;
+  }
+  const network = asset ? networkLabel(asset) : cleanText(payment.network, 64);
+
+  return [
+    `mdf_fetch: this page was already paid for ${when} — ${displayUrl(args.url, 300)}`,
+    `  paid at: ${payment.ts}\n  amount: ${amount} on ${network}` +
+      `\n  tx: ${payment.txHash ? cleanText(payment.txHash, 80) : "none recorded for that attempt"}` +
+      `\n  attempt: ${cleanText(payment.attempt, 64)}`,
+    "Paying again buys the same page a second time, and the first payment is not refunded.\n" +
+      "The quote below is a separate purchase. A confirm token is still issued, so a second\n" +
+      "payment is possible — but only by confirming it knowing about the first.",
   ];
 }
 
