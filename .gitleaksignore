@@ -1,0 +1,9 @@
+# Suppressed findings for this repository. One fingerprint per line:
+#   <commit>:<file>:<rule>:<line>
+#
+# 42db8b0 (2026-11-28) committed the well-known public anvil test key as a fixed
+# fixture in test/payments/helpers.ts. It was never a wallet, was never funded,
+# and is printed in every Foundry/anvil tutorial. A later commit (a751fd1)
+# replaced it with a key generated per test process, so nothing key-shaped is in
+# the current tree; this entry covers the history that is already public.
+42db8b0438022fd1d65615fe90ff1519cfb43e46:test/payments/helpers.ts:generic-api-key:19

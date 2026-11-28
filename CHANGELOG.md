@@ -71,6 +71,9 @@ file turns it on, and byte-identical to 0.2.0 when it is off.
 - The honest limits — the key lives in process memory, and `confirm` is a
   decision point rather than a substitute for the caps and the allowlist — are
   written down in the README.
+- `.gitleaksignore` carries the one historical false positive: the public anvil
+  test key committed in `42db8b0` and removed from the tree in `a751fd1`. A
+  history scan is clean because of that entry, not because history was rewritten.
 
 ## [0.2.0] - 2026-11-28
 
