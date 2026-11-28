@@ -6,19 +6,25 @@
  * beside them. No real key is ever involved.
  */
 
+import { randomBytes } from "node:crypto";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { privateKeyToAccount } from "viem/accounts";
 import { validateConfig } from "../../src/config.ts";
 import { createPaymentRuntime, type PaymentRuntime } from "../../src/payments/runtime.ts";
 import { Ledger } from "../../src/payments/ledger.ts";
 import type { FetchLike } from "../../src/http.ts";
 import type { SignedPayment } from "../../src/payments/types.ts";
 
-/** A public, never-funded test key (the well-known first anvil account). */
-export const TEST_KEY = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
+/**
+ * A throwaway key, generated in this process and never written anywhere but a
+ * temp directory. It is not a secret and is not meant to be: each test run gets
+ * a fresh one, so no key material is ever committed.
+ */
+export const TEST_KEY = `0x${randomBytes(32).toString("hex")}` as `0x${string}`;
 export const TEST_KEY_NO_PREFIX = TEST_KEY.slice(2);
-export const TEST_ADDRESS = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+export const TEST_ADDRESS = privateKeyToAccount(TEST_KEY).address;
 
 export const DEMO = "https://mdf-demo.bitcryptic.com";
 export const TESTNET_URL = `${DEMO}/testnet/intro`;

@@ -19,6 +19,7 @@ import {
   paidResponse,
   seedLedger,
   signedEntry,
+  TEST_KEY,
 } from "./helpers.ts";
 
 const DISCOVERY = `${DEMO}/mdf.json`;
@@ -138,9 +139,7 @@ describe("settlement and retries", () => {
     const entry = (offer.accepts as AcceptEntry[])[0];
     const hash = offerHashOf(entry);
 
-    const payload = await FileKeySigner.fromKey(
-      "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d"
-    ).signExactPayment({
+    const payload = await FileKeySigner.fromKey(TEST_KEY).signExactPayment({
       scheme: "exact",
       network: "eip155:84532",
       amount: "1000",
@@ -183,9 +182,7 @@ describe("settlement and retries", () => {
     const payments = makeRuntime({ mode: "auto", clock });
     const entry = (offerBody().accepts as AcceptEntry[])[0];
     const hash = offerHashOf(entry);
-    const payload = await FileKeySigner.fromKey(
-      "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d"
-    ).signExactPayment({
+    const payload = await FileKeySigner.fromKey(TEST_KEY).signExactPayment({
       scheme: "exact",
       network: "eip155:84532",
       amount: "1000",
